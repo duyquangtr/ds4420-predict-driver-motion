@@ -48,6 +48,16 @@ curl -L -o data/dc.csv "https://data.transportation.gov/api/views/97n2-kuqi/rows
 
 The first line of `chicago.csv` should start with `id,time,xloc_kf,yloc_kf,lane_kf,speed_kf` and end with `av,run_index`. `dc.csv` has the same columns without `av` and `run_index`.
 
+### Road line files
+
+The road-frame code also needs the official lane line files from those same pages. Put them here, with these exact names:
+
+```
+data/chicago_extras/I-90-stationary-Run_1-geometry-with-ramps.csv
+... through Run_6
+data/dc_extras/I395_boundaries_updated.csv
+```
+
 ## 4. Clean the data
 
 ```
@@ -79,30 +89,47 @@ chi = pd.read_parquet("data/chicago_clean.parquet")   # use "../data/..." from i
 dc = pd.read_parquet("data/dc_clean.parquet")
 ```
 
-## 5. Run the tests
+## 5. Build the windows and score the baseline
+
+```
+uv run python src/build.py
+```
+
+This takes about 3 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows, splits them by car into train, val, and test, and scores a constant-speed baseline. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total, and a mean miss at 3 s of about 1.97 m on the Chicago test run and 1.95 m on DC.
+
+Heading comes from the official lane lines (nearest point, measured over 15 m so the DC lines don't zigzag). The script also checks that moving cars are going forward, and stops if they aren't.
+
+## 6. Run the tests
 
 ```
 uv run pytest
 ```
 
-Expect `3 passed`. These check the ghost rule on tiny made-up tables (ghost dropped, stopped car kept, unexpected repeat raises an error). Run them after changing `src/load_data.py`.
+Expect `34 passed`. These include the original cleaning tests plus checks for the road-coordinate math, windows and splits, the forward-travel check, and the baseline. One test reads the real lane line files and skips if they aren't downloaded.
 
-## 6. Open the notebook
+## 7. Open the notebooks
 
-Run step 4 first, because the notebook checks the cleaned files. Then open `notebooks/01_first_look.ipynb` in VS Code or Cursor, pick the `.venv` kernel, and Run All. Or from the terminal:
+Run steps 4 and 5 first, because the notebooks check the cleaned files and the built windows. Then open a notebook in VS Code or Cursor, pick the `.venv` kernel, and Run All. Or from the terminal:
 
 ```
 uv run jupyter lab
 ```
 
-It shows the raw data, the ghost rows next to their real twins, and checks the cleaned row counts. Every check is an `assert`, so if it runs to the end with no error, you have the same data we do.
+`01_first_look.ipynb` shows the raw data, the ghost rows next to their real twins, and checks the cleaned row counts. `02_frame_windows_baseline.ipynb` checks the road coordinates, windows, split, and baseline results. Every check is an `assert`, so if a notebook runs to the end with no error, you have the same results we do.
 
 ## Project layout
 
 ```
-data/                     raw CSVs and cleaned Parquet files (not in git)
+data/                     raw CSVs, lane line files, cleaned Parquet, built windows (not in git)
+figures/                  plots from src/build.py
 notebooks/01_first_look.ipynb
-src/load_data.py          the cleaning script
-tests/test_load_data.py
+notebooks/02_frame_windows_baseline.ipynb
+src/load_data.py          cleaning
+src/road_heading.py       road direction from the official lane lines
+src/road_frame.py         turns x/y into forward and sideways distance
+src/windows.py            3 s history / 3 s future windows and the train/val/test split
+src/baseline.py           constant-speed baseline and its scores
+src/build.py              runs the steps above end to end
+tests/                    pytest tests for each file in src/
 pyproject.toml, uv.lock   package list and exact versions
 ```

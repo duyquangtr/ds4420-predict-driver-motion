@@ -17,6 +17,12 @@ def shrink(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def flip_y(df: pd.DataFrame) -> pd.DataFrame:
+    """Flip y so it points up like Chicago's (DC's picture has y pointing down)."""
+    df["yloc_kf"] = -df["yloc_kf"]
+    return df
+
+
 def drop_ghosts(df: pd.DataFrame, key: list[str]) -> pd.DataFrame:
     """Drop the speed-0 copy from each repeated (car, time) pair."""
     dup = df.duplicated(key + ["time"], keep=False)
@@ -43,6 +49,8 @@ def add_segments(df: pd.DataFrame, key: list[str]) -> pd.DataFrame:
 
 def clean(name: str, key: list[str]) -> pd.DataFrame:
     df = shrink(pd.read_csv(DATA / f"{name}.csv"))
+    if name == "dc":
+        df = flip_y(df)  # so left means the driver's left in both cities
     before = len(df)
     df = add_segments(drop_ghosts(df, key), key)
     df["frame"] = (df["time"] * 10).round().astype("int32")

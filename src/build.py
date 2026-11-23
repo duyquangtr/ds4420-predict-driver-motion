@@ -8,9 +8,12 @@ import pandas as pd
 from baseline import (
     FIGURES,
     error_grows_with_horizon,
+    fit_damped_tau,
     plot_examples,
     plot_examples_vs_time,
+    predict_damped_acc,
     save_tables,
+    score_predictions,
     score_splits,
 )
 from windows import DATA, build_all, save_windows, split_counts, sustained_lane_change
@@ -97,6 +100,15 @@ def main():
     print(zero[cols].round(3).to_string(index=False))
     print("\nbaseline variant (constant sideways speed), mean Euclidean m:")
     print(side[["split", "mean_m_1s", "mean_m_2s", "mean_m_3s"]].round(3).to_string(index=False))
+
+    tau = fit_damped_tau(arrays["X"], arrays["v_along"], arrays["Y_h"], meta["split"].to_numpy())
+    damped_pred = predict_damped_acc(arrays["X"], arrays["v_along"], tau)
+    damped = score_predictions(
+        damped_pred, arrays["Y_h"], meta, side_mode=f"damped_acc_tau_{tau:g}"
+    )
+    damped.to_csv(DATA / "baseline_damped_acc.csv", index=False)
+    print(f"\ndamped constant-acceleration baseline (train-fit tau={tau:g} s, side=0):")
+    print(damped[cols].round(3).to_string(index=False))
 
     lc = sustained_lane_change(arrays["lane"])
     print(f"\nsustained lane-change windows: {int(lc.sum()):,} / {len(lc):,}")

@@ -5,7 +5,9 @@ import pytest
 from baseline import (
     error_grows_with_horizon,
     errors,
+    fit_damped_tau,
     predict,
+    predict_damped_acc,
     score_splits,
     summarize,
     synthetic_constant_velocity_window,
@@ -73,3 +75,38 @@ def test_summarize_rmse_penalizes_a_big_miss():
     expected = float(np.sqrt((0.3**2 + 0.4**2 + 1.2**2) / 3))
     assert stats["rmse_along_1s"] == pytest.approx(expected)
     assert stats["mean_m_1s"] == pytest.approx((0.3 + 0.4 + 1.2) / 3)
+
+
+def test_damped_acc_matches_cv_when_accel_is_zero():
+    X, _Y, Y_h, v_along, _v_side = synthetic_constant_velocity_window(v_along=12.0, v_side=0.0)
+    cv = predict(v_along, side_mode="zero")
+    damped = predict_damped_acc(X, v_along, tau=0.8)
+    np.testing.assert_allclose(damped, cv, atol=1e-10)
+    _, _, dist = errors(Y_h, damped)
+    assert np.max(dist) < 1e-10
+
+
+def test_fit_damped_tau_ignores_val_and_test():
+    # Build two accelerating train tracks so tau has a clear optimum, plus garbage val/test.
+    t_hist = (np.arange(30) - 29) * 0.1
+    t_fut = np.array([1.0, 2.0, 3.0])
+    a0, v0, tau_true = 2.0, 10.0, 1.0
+    along_h = v0 * t_hist + 0.5 * a0 * t_hist**2
+    X_tr = np.zeros((2, 30, 3))
+    X_tr[:, :, 0] = along_h
+    v_tr = (X_tr[:, 29, 0] - X_tr[:, 24, 0]) / 0.5
+    y_true_along = v0 * t_fut + a0 * (tau_true**2) * (
+        t_fut / tau_true - 1.0 + np.exp(-t_fut / tau_true)
+    )
+    Yh_tr = np.stack([np.tile(y_true_along, (2, 1)), np.zeros((2, 3))], axis=-1)
+
+    X = np.concatenate([X_tr, X_tr], axis=0)
+    v = np.concatenate([v_tr, v_tr])
+    Yh_clean = np.concatenate([Yh_tr, Yh_tr], axis=0)
+    Yh_corrupt = Yh_clean.copy()
+    Yh_corrupt[2:] = 9999.0
+    split = np.array(["train", "train", "val", "test_chi"])
+
+    tau_a = fit_damped_tau(X, v, Yh_clean, split)
+    tau_b = fit_damped_tau(X, v, Yh_corrupt, split)
+    assert tau_a == tau_b

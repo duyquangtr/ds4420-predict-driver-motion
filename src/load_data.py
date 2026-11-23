@@ -28,9 +28,7 @@ def drop_ghosts(df: pd.DataFrame, key: list[str]) -> pd.DataFrame:
     dup = df.duplicated(key + ["time"], keep=False)
     # Safety check: every repeat must be exactly 1 real row + 1 speed-0 copy.
     pairs = (
-        df[dup]
-        .groupby(key + ["time"])["speed_kf"]
-        .agg(rows="size", zeros=lambda s: (s == 0).sum())
+        df[dup].groupby(key + ["time"])["speed_kf"].agg(rows="size", zeros=lambda s: (s == 0).sum())
     )
     if not ((pairs["rows"] == 2) & (pairs["zeros"] == 1)).all():
         raise ValueError("Found repeats that aren't one real row + one speed-0 ghost.")

@@ -34,6 +34,38 @@ def predict(v_along, v_side=None, side_mode="zero"):
     return np.stack([along, side], axis=-1)
 
 
+def predict_damped_acc(X, v_along, tau: float):
+    """Damped constant-acceleration predictor (along only, side = 0). Shape (N, 3, 2)."""
+    X = np.asarray(X, dtype=np.float64)
+    v_along = np.asarray(v_along, dtype=np.float64)
+    # v_along covers [-0.5, 0] s; v_old covers [-1.0, -0.5] s (steps 19 to 24).
+    v_old = (X[:, 24, 0] - X[:, 19, 0]) / 0.5
+    acc = (v_along - v_old) / 0.5
+    v_now = v_along + 0.25 * acc
+    t = HORIZONS_S[None, :]
+    along = v_now[:, None] * t + acc[:, None] * (tau**2) * (t / tau - 1.0 + np.exp(-t / tau))
+    side = np.zeros_like(along)
+    return np.stack([along, side], axis=-1)
+
+
+def fit_damped_tau(X, v_along, Y_h, split, grid=None) -> float:
+    """Pick damping tau (s) with the lowest 3 s mean miss on train only."""
+    if grid is None:
+        grid = np.round(np.arange(0.2, 2.01, 0.1), 2)
+    tr = np.asarray(split) == "train"
+    if not np.any(tr):
+        raise ValueError("no train rows to fit tau")
+    X_tr, v_tr, y_tr = X[tr], v_along[tr], Y_h[tr]
+    best_tau, best_miss = float(grid[0]), float("inf")
+    for tau in grid:
+        pred = predict_damped_acc(X_tr, v_tr, float(tau))
+        _, _, dist = errors(y_tr, pred)
+        miss3 = float(np.mean(dist[:, 2]))
+        if miss3 < best_miss:
+            best_miss, best_tau = miss3, float(tau)
+    return best_tau
+
+
 def errors(Y_h, pred):
     """Along error, side error, and Euclidean distance at each horizon."""
     Y_h = np.asarray(Y_h, dtype=np.float64)
@@ -62,10 +94,9 @@ def summarize(d_along, d_side, dist) -> dict:
     return out
 
 
-def score_splits(arrays: dict, meta: pd.DataFrame, side_mode="zero", mask=None) -> pd.DataFrame:
-    """One row of metrics per split. Optional mask selects a subset of windows."""
-    pred = predict(arrays["v_along"], arrays["v_side"], side_mode=side_mode)
-    d_along, d_side, dist = errors(arrays["Y_h"], pred)
+def score_predictions(pred, Y_h, meta: pd.DataFrame, side_mode: str, mask=None) -> pd.DataFrame:
+    """One row of metrics per split for any (N, 3, 2) prediction array."""
+    d_along, d_side, dist = errors(Y_h, pred)
     if mask is None:
         mask = np.ones(len(meta), dtype=bool)
     else:
@@ -77,6 +108,12 @@ def score_splits(arrays: dict, meta: pd.DataFrame, side_mode="zero", mask=None) 
         row.update(summarize(d_along[sel], d_side[sel], dist[sel]))
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def score_splits(arrays: dict, meta: pd.DataFrame, side_mode="zero", mask=None) -> pd.DataFrame:
+    """One row of metrics per split. Optional mask selects a subset of windows."""
+    pred = predict(arrays["v_along"], arrays["v_side"], side_mode=side_mode)
+    return score_predictions(pred, arrays["Y_h"], meta, side_mode=side_mode, mask=mask)
 
 
 def error_grows_with_horizon(table: pd.DataFrame) -> bool:
@@ -169,7 +206,9 @@ def plot_examples(arrays, meta, out_path: Path, n_each=1, seed=0):
         ax.axvline(0, color="0.7", lw=0.8)
         ax.grid(True, alpha=0.3)
         ax.legend(fontsize=7, loc="best")
-    fig.suptitle("Road frame: +along is forward along the road, +side is the driver's left", fontsize=10)
+    fig.suptitle(
+        "Road frame: +along is forward along the road, +side is the driver's left", fontsize=10
+    )
     fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=140)

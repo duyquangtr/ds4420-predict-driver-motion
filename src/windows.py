@@ -53,7 +53,7 @@ def split_of_car(site: str, run: int, tmin: float, tmax: float, cut: float) -> s
     raise ValueError(f"unexpected run {run}")
 
 
-def _windows_from_track(x, y, speed, frame, theta, lane=None):
+def _windows_from_track(x, y, frame, theta, lane=None):
     """Build every valid window on one segment. Returns None if none fit.
 
     theta is the road heading at each point, or one heading for the whole track.
@@ -68,7 +68,7 @@ def _windows_from_track(x, y, speed, frame, theta, lane=None):
         if len(starts) == 0:
             return None
     idx = starts[:, None] + np.arange(WIN)
-    xx, yy, ss = x[idx], y[idx], speed[idx]
+    xx, yy = x[idx], y[idx]
     origin_x = xx[:, HIST - 1]
     origin_y = yy[:, HIST - 1]
     theta_arr = np.asarray(theta, dtype=np.float64)
@@ -77,7 +77,10 @@ def _windows_from_track(x, y, speed, frame, theta, lane=None):
     else:
         theta_win = theta_arr[idx[:, HIST - 1]]
     along, side = to_road_frame(xx, yy, origin_x, origin_y, theta_win)
-    X = np.stack([along[:, :HIST], side[:, :HIST], ss[:, :HIST]], axis=-1)
+    # Causal backward speed from history positions (step 0 copies step 1).
+    step_speed = np.hypot(np.diff(along[:, :HIST], axis=1), np.diff(side[:, :HIST], axis=1)) / DT
+    causal_speed = np.concatenate([step_speed[:, :1], step_speed], axis=1)
+    X = np.stack([along[:, :HIST], side[:, :HIST], causal_speed], axis=-1)
     Y = np.stack([along[:, HIST:], side[:, HIST:]], axis=-1)
     # future steps 10, 20, 30 are 0-based indices 9, 19, 29
     Y_h = Y[:, [s - 1 for s in HORIZON_STEPS], :]
@@ -200,7 +203,6 @@ def build_site(df: pd.DataFrame, site: str, lookups, splits: pd.DataFrame):
         out = _windows_from_track(
             x,
             y,
-            g["speed_kf"].to_numpy(),
             g["frame"].to_numpy(),
             theta,
             lane=g["lane_kf"].to_numpy() if "lane_kf" in g.columns else None,
@@ -268,6 +270,20 @@ def assert_forward_travel(arrays: dict, meta: pd.DataFrame) -> dict[str, float]:
     return medians
 
 
+def assert_causal_speed(X: np.ndarray) -> None:
+    """Raise if the speed at "now" isn't the speed over the 0.1 s before "now".
+
+    Files built from speed_kf fail this, because in Chicago it already used
+    the next position.
+    """
+    back = np.hypot(X[:, HIST - 2, 0], X[:, HIST - 2, 1]) / DT
+    if not np.allclose(X[:, HIST - 1, 2], back, atol=1e-3):
+        raise ValueError(
+            "speed at 'now' doesn't match the last 0.1 s of positions, so this "
+            "windows.npz was built before the speed fix. Rerun: uv run python src/build.py"
+        )
+
+
 def build_all(chicago: pd.DataFrame, dc: pd.DataFrame):
     """Build windows for both sites. Returns arrays, meta, and car splits."""
     cut = run4_cut_time(chicago)
@@ -284,6 +300,7 @@ def build_all(chicago: pd.DataFrame, dc: pd.DataFrame):
     now_side = arrays["X"][:, HIST - 1, 1]
     if not (np.nanmax(np.abs(now_along)) < 1e-4 and np.nanmax(np.abs(now_side)) < 1e-4):
         raise ValueError("road-frame origin is not (0, 0) at the last history step")
+    assert_causal_speed(arrays["X"])
     medians = assert_forward_travel(arrays, meta)
     return arrays, meta, cars, cut, medians
 
@@ -332,6 +349,7 @@ def load_windows(dest: Path | None = None):
     dest = dest or DATA
     data = np.load(dest / "windows.npz")
     arrays = {k: data[k] for k in data.files}
+    assert_causal_speed(arrays["X"])
     meta = pd.read_parquet(dest / "windows_meta.parquet")
     cars = pd.read_parquet(dest / "car_splits.parquet")
     return arrays, meta, cars

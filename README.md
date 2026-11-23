@@ -95,9 +95,9 @@ dc = pd.read_parquet("data/dc_clean.parquet")
 uv run python src/build.py
 ```
 
-This takes about 3 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows, splits them by car into train, val, and test, and scores a constant-speed baseline. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total. The constant-speed baseline (side predicted = 0) has a mean miss at 3 s of 1.965 m on the Chicago test run and 2.061 m on DC. The variant that also keeps the current sideways speed is 1.966 m and 1.945 m.
+This takes about 2 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows (computing the history speed channel from past positions so both cities match with no future leak), splits them by car into train, val, and test, and scores the baselines. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total. The constant-speed baseline (side predicted = 0) has a mean miss at 3 s of 1.965 m on the Chicago test run and 2.061 m on DC (1.966 m and 1.945 m when keeping sideways speed). A stronger damped constant-acceleration baseline (tau = 0.8 s, fit on train only) gets 1.562 m on val, 1.338 m on Chicago test, 1.403 m on DC, and 1.046 m on run 5 at 3 s.
 
-Heading comes from the official lane lines (nearest point, measured over 15 m so the DC lines don't zigzag). The script also checks that moving cars are going forward, and stops if they aren't.
+Heading comes from the official lane lines (nearest point, measured over 15 m so the DC lines don't zigzag). The script also checks that moving cars are going forward, and stops if they aren't. If your `data/windows.npz` was built before the speed fix, `load_windows()` stops and asks you to rerun `src/build.py`.
 
 ## 6. Run the tests
 
@@ -105,7 +105,7 @@ Heading comes from the official lane lines (nearest point, measured over 15 m so
 uv run pytest
 ```
 
-Expect `34 passed`. These include the original cleaning tests plus checks for the road-coordinate math, windows and splits, the forward-travel check, and the baseline. One test reads the real lane line files and skips if they aren't downloaded.
+Expect `38 passed`. These include the original cleaning tests plus checks for the road-coordinate math, windows and splits, the forward-travel and speed checks, and the baseline. One test reads the real lane line files and skips if they aren't downloaded.
 
 ## 7. Open the notebooks
 

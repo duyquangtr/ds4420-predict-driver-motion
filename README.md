@@ -95,7 +95,7 @@ dc = pd.read_parquet("data/dc_clean.parquet")
 uv run python src/build.py
 ```
 
-This takes about 3 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows, splits them by car into train, val, and test, and scores a constant-speed baseline. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total, and a mean miss at 3 s of about 1.97 m on the Chicago test run and 1.95 m on DC.
+This takes about 3 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows, splits them by car into train, val, and test, and scores a constant-speed baseline. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total. The constant-speed baseline (side predicted = 0) has a mean miss at 3 s of 1.965 m on the Chicago test run and 2.061 m on DC. The variant that also keeps the current sideways speed is 1.966 m and 1.945 m.
 
 Heading comes from the official lane lines (nearest point, measured over 15 m so the DC lines don't zigzag). The script also checks that moving cars are going forward, and stops if they aren't.
 

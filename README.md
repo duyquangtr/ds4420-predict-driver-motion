@@ -95,7 +95,7 @@ dc = pd.read_parquet("data/dc_clean.parquet")
 uv run python src/build.py
 ```
 
-This takes about 2 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows (computing the history speed channel from past positions so both cities match with no future leak), splits them by car into train, val, and test, and scores the baselines. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total. The constant-speed baseline (side predicted = 0) has a mean miss at 3 s of 1.965 m on the Chicago test run and 2.061 m on DC (1.966 m and 1.945 m when keeping sideways speed). A stronger damped constant-acceleration baseline (tau = 0.8 s, fit on train only) gets 1.562 m on val, 1.338 m on Chicago test, 1.403 m on DC, and 1.046 m on run 5 at 3 s.
+This takes about 2 minutes. It puts each track into road coordinates (along the road and sideways, with +side = the driver's left), cuts 3 s history / 3 s future windows (computing the history speed channel from past positions so both cities match with no future leak), splits them by car, and scores the baselines. Training is Chicago runs 1-3 plus the earlier part of run 4, validation is the last 3 minutes of run 4, and the held-out sets are Chicago test (run 6), DC, and Chicago run 5. Windows are saved to `data/` and two plots to `figures/`. You should see 712,400 windows in total. The constant-speed baseline (side predicted = 0) has a mean miss at 3 s of 1.965 m on the Chicago test run and 2.061 m on DC (1.966 m and 1.945 m when keeping sideways speed). A stronger damped constant-acceleration baseline (tau = 0.8 s, fit on train only) gets 1.562 m on val, 1.338 m on Chicago test, 1.403 m on DC, and 1.046 m on run 5 at 3 s.
 
 Heading comes from the official lane lines (nearest point, measured over 15 m so the DC lines don't zigzag). The script also checks that moving cars are going forward, and stops if they aren't. If your `data/windows.npz` was built before the speed fix, `load_windows()` stops and asks you to rerun `src/build.py`.
 
@@ -117,18 +117,35 @@ uv run jupyter lab
 
 `01_first_look.ipynb` shows the raw data, the ghost rows next to their real twins, and checks the cleaned row counts. `02_frame_windows_baseline.ipynb` checks the road coordinates, windows, split, and baseline results. Every check is an `assert`, so if a notebook runs to the end with no error, you have the same results we do.
 
+The three prediction methods use those same windows:
+
+- `notebooks/option_a_bayes_linreg_v2.ipynb`: Option A, Bayesian linear regression with a Metropolis sampler written in NumPy. Saves `figures/option_a_traces_shaped_v2.png` and `figures/option_a_val_miss_coverage_v2.png`.
+- `notebooks/06_nn.ipynb`: Option C, a small MLP in PyTorch. Saves `figures/nn_training_curves.png`, `figures/nn_plot1_miss_by_horizon.png`, `figures/nn_plot2_lanechange_vs_stay.png`, and `results/nn_summary.md`. A full run takes about 15-30 minutes.
+- `notebooks/05_time_series.ipynb`: a time-series AutoReg model. Saves `figures/autoreg_vs_baselines.png`.
+
 ## Project layout
 
 ```
 data/                     raw CSVs, lane line files, cleaned Parquet, built windows (not in git)
-figures/                  plots from src/build.py
+figures/road_frame_examples.png
+figures/road_frame_vs_time.png
+figures/option_a_traces_shaped_v2.png
+figures/option_a_val_miss_coverage_v2.png
+figures/nn_plot1_miss_by_horizon.png
+figures/nn_plot2_lanechange_vs_stay.png
+figures/nn_training_curves.png
+figures/autoreg_vs_baselines.png
 notebooks/01_first_look.ipynb
 notebooks/02_frame_windows_baseline.ipynb
+notebooks/05_time_series.ipynb             AutoReg time series
+notebooks/06_nn.ipynb                      MLP
+notebooks/option_a_bayes_linreg_v2.ipynb   Bayesian linear regression
+results/nn_summary.md     MLP score summary
 src/load_data.py          cleaning
 src/road_heading.py       road direction from the official lane lines
 src/road_frame.py         turns x/y into forward and sideways distance
-src/windows.py            3 s history / 3 s future windows and the train/val/test split
-src/baseline.py           constant-speed baseline and its scores
+src/windows.py            3 s history / 3 s future windows and the splits
+src/baseline.py           constant-speed and damped baselines and their scores
 src/build.py              runs the steps above end to end
 tests/                    pytest tests for each file in src/
 pyproject.toml, uv.lock   package list and exact versions
